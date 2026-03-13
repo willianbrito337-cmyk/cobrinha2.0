@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>Cobrinha ABARAMA - Global</title>
+
+<style>
+body{
+  background:white;
+  color:black;
+  font-family:Arial;
+  display:flex;
+  justify-content:center;
+  padding:20px;
+}
+
+.container{
+  display:flex;
+  gap:40px;
+}
+
+#gameContainer{
+  text-align:center;
+  position:relative;
+}
+
+canvas{
+  background:white;
+  border:3px solid black;
+  margin-top:20px;
+}
+
+.menu{
+  position: fixed;
+  top: 50%; 
+  left: 50%;
+  transform: translate(-50%, -50%);
+  background:white;
+  padding:30px;
+  border:3px solid black;
+  z-index: 10;
+  text-align:center;
+}
+
+button{
+  padding:10px 20px;
+  font-size:18px;
+  cursor:pointer;
+  margin-top:10px;
+}
+
+#ranking{
+  border:2px solid black;
+  padding:20px;
+  width:250px;
+  max-height:450px;
+  overflow-y:auto;
+}
+
+#ranking h2{
+  margin-top:0;
+}
+</style>
+</head>
+
+<body>
+
+<div class="container">
+  <div id="gameContainer">
+    <h1>🐍 Cobrinha ABARAMA</h1>
+    <p id="score">Pontos: 0</p>
+    <canvas id="game" width="400" height="400"></canvas>
+
+    <!-- Entrada de nome -->
+    <div id="nameMenu" class="menu">
+      <h2>Digite seu nome</h2>
+      <input type="text" id="playerName" placeholder="Seu nome">
+      <br>
+      <button onclick="saveName()">Confirmar</button>
+    </div>
+
+    <!-- Menu iniciar -->
+    <div id="menu" class="menu" style="display:none">
+      <h2>Jogar</h2>
+      <button onclick="startGame()">Iniciar</button>
+    </div>
+
+    <!-- Game over -->
+    <div id="gameOver" class="menu" style="display:none">
+      <h2>Game Over</h2>
+      <p id="finalScore"></p>
+      <button onclick="reiniciar()">Reiniciar</button>
+    </div>
+  </div>
+
+  <!-- Ranking global -->
+  <div id="ranking">
+    <h2>Ranking Global</h2>
+    <ul id="rankingList"></ul>
+  </div>
+</div>
+
+<!-- Firebase SDKs -->
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database.js"></script>
+
+<script>
+// Substitua pelas suas configurações do Firebase
+const firebaseConfig = {
+  apiKey: "SEU_API_KEY",
+  authDomain: "SEU_AUTH_DOMAIN",
+  databaseURL: "https://SEU_DATABASE_URL.firebaseio.com",
+  projectId: "SEU_PROJECT_ID",
+  storageBucket: "SEU_BUCKET.appspot.com",
+  messagingSenderId: "SEU_SENDER_ID",
+  appId: "SEU_APP_ID"
+};
+
+firebase.initializeApp(firebaseConfig);
+const database = firebase.database();
+
+let canvas=document.getElementById("game")
+let ctx=canvas.getContext("2d")
+
+let snake, food, dx, dy, score, running=false
+let playerName="", record=0
+
+document.addEventListener("keydown",control)
+
+// === Função para salvar o nome ===
+function saveName(){
+  let name = document.getElementById("playerName").value.trim()
+  if(!name) return alert("Digite um nome!")
+  playerName = name
+
+  // pega record do Firebase
+  database.ref("scores/"+playerName).get().then(snapshot => {
+    record = snapshot.exists() ? snapshot.val().score : 0
+    document.getElementById("nameMenu").style.display="none"
+    document.getElementById("menu").style.display="block"
+    updateGlobalRanking()
+  })
+}
+
+// === Iniciar o jogo ===
+function startGame(){
+  snake=[{x:200,y:200},{x:180,y:200},{x:160,y:200}]
+  food={x:100,y:100}
+  dx=20; dy=0; score=0
+  document.getElementById("score").innerText="Pontos: 0"
+  document.getElementById("menu").style.display="none"
+  running=true
+}
+
+// === Controles ===
+function control(e){
+  if(!running) return
+  if((e.key=="w"||e.key=="W")&&dy==0){dx=0;dy=-20}
+  if((e.key=="s"||e.key=="S")&&dy==0){dx=0;dy=20}
+  if((e.key=="a"||e.key=="A")&&dx==0){dx=-20;dy=0}
+  if((e.key=="d"||e.key=="D")&&dx==0){dx=20;dy=0}
+}
+
+// === Loop do jogo ===
+function gameLoop(){
+  if(!running) return
+  ctx.clearRect(0,0,400,400)
+
+  let head={x:snake[0].x+dx, y:snake[0].y+dy}
+
+  if(head.x<0) head.x=380
+  if(head.x>=400) head.x=0
+  if(head.y<0) head.y=380
+  if(head.y>=400) head.y=0
+
+  for(let part of snake){
+    if(part.x==head.x&&part.y==head.y){ endGame(); return }
+  }
+
+  snake.unshift(head)
+  if(head.x==food.x&&head.y==food.y){
+    score++; document.getElementById("score").innerText="Pontos: "+score
+    food={x:Math.floor(Math.random()*20)*20, y:Math.floor(Math.random()*20)*20}
+  } else snake.pop()
+
+  drawApple(); drawSnake()
+}
+
+// === Fim de jogo ===
+function endGame(){
+  running=false
+  document.getElementById("finalScore").innerText="Pontos: "+score
+  document.getElementById("gameOver").style.display="block"
+
+  // salva no Firebase se for maior que record
+  if(score>record){
+    record = score
+    database.ref("scores/"+playerName).set({score:record})
+      .then(() => updateGlobalRanking())
+  }
+}
+
+// === Reiniciar ===
+function reiniciar(){
+  document.getElementById("gameOver").style.display="none"
+  startGame()
+}
+
+// === Desenhar a cobra ===
+function drawSnake(){
+  ctx.strokeStyle="#2ecc71";ctx.lineWidth=18;ctx.lineCap="round"
+  ctx.beginPath()
+  snake.forEach((part,i)=>{
+    if(i===0) ctx.moveTo(part.x+10,part.y+10)
+    else ctx.lineTo(part.x+10,part.y+10)
+  })
+  ctx.stroke()
+}
+
+// === Desenhar a maçã ===
+function drawApple(){
+  ctx.fillStyle="red"
+  ctx.beginPath()
+  ctx.arc(food.x+10,food.y+10,10,0,Math.PI*2)
+  ctx.fill()
+}
+
+// === Atualiza ranking global ===
+function updateGlobalRanking(){
+  database.ref("scores").orderByChild("score").limitToLast(10).once('value', snapshot => {
+    let data = []
+    snapshot.forEach(child=> data.push({name:child.key, score:child.val().score}))
+    data.sort((a,b)=>b.score-a.score)
+    let list = document.getElementById("rankingList")
+    list.innerHTML=""
+    data.forEach(p=>{
+       let li = document.createElement("li")
+       li.textContent = `${p.name}: ${p.score}`
+       list.appendChild(li)
+    })
+  })
+}
+
+// === Loop principal ===
+setInterval(gameLoop,120)
+</script>
+
+</body>
+</html>
